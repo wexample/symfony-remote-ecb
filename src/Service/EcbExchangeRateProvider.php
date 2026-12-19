@@ -3,15 +3,19 @@
 namespace Wexample\SymfonyRemoteEcb\Service;
 
 use DateTimeImmutable;
+use RuntimeException;
 use Symfony\Contracts\Cache\CacheInterface;
 use Symfony\Contracts\Cache\ItemInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
+use Symfony\Contracts\HttpClient\ResponseInterface;
 use Symfony\Contracts\Service\ResetInterface;
+use Throwable;
+use Wexample\PhpApi\Common\ClientOptions;
 use Wexample\PhpRemote\Class\RemoteStatus;
-use Wexample\PhpRemote\Interface\RemoteInterface;
 use Wexample\SymfonyMoney\Class\ExchangeRate;
 use Wexample\SymfonyMoney\Helper\RateHelper;
 use Wexample\SymfonyMoney\Interface\ExchangeRateProviderInterface;
+use Wexample\SymfonyRemote\Class\AbstractHttpRemote;
 use Wexample\SymfonyRemoteEcb\Exception\EcbException;
 
 /**
@@ -26,8 +30,10 @@ use Wexample\SymfonyRemoteEcb\Exception\EcbException;
  * a century — read back from the cache at every request would cost more than
  * the rate is worth.
  */
-class EcbExchangeRateProvider implements ExchangeRateProviderInterface, RemoteInterface, ResetInterface
+class EcbExchangeRateProvider extends AbstractHttpRemote implements ExchangeRateProviderInterface, ResetInterface
 {
+    public const string KEY = 'ecb';
+
     public const string DEFAULT_URL = 'https://www.ecb.europa.eu/stats/eurofxref';
 
     public const string FEED_DAILY = 'eurofxref-daily.xml';
@@ -45,10 +51,12 @@ class EcbExchangeRateProvider implements ExchangeRateProviderInterface, RemoteIn
     private array $months = [];
 
     public function __construct(
-        private readonly ?HttpClientInterface $httpClient = null,
+        HttpClientInterface $httpClient,
         private readonly string $url = self::DEFAULT_URL,
         private readonly ?CacheInterface $cache = null,
+        ClientOptions $options = new ClientOptions(),
     ) {
+        parent::__construct($httpClient, $options);
     }
 
     /**
@@ -62,7 +70,7 @@ class EcbExchangeRateProvider implements ExchangeRateProviderInterface, RemoteIn
 
     public function getKey(): string
     {
-        return 'ecb';
+        return self::KEY;
     }
 
     public function getLabel(): string
@@ -70,15 +78,16 @@ class EcbExchangeRateProvider implements ExchangeRateProviderInterface, RemoteIn
         return 'European Central Bank exchange rates';
     }
 
-    public function checkStatus(): RemoteStatus
+    protected function probe(): RemoteStatus
     {
-        if (null === $this->httpClient) {
-            return RemoteStatus::unconfigured('No HTTP client.');
-        }
+        return $this->checkHealth($this->feedUrl(self::FEED_DAILY));
+    }
 
-        $response = $this->httpClient->request('GET', $this->feedUrl(self::FEED_DAILY));
-
-        return 200 === $response->getStatusCode() ? RemoteStatus::up() : RemoteStatus::down('HTTP '.$response->getStatusCode());
+    protected function createException(
+        string $message,
+        ?Throwable $previous = null
+    ): RuntimeException {
+        return new EcbException($message, $previous);
     }
 
     public function getRate(
@@ -208,17 +217,13 @@ class EcbExchangeRateProvider implements ExchangeRateProviderInterface, RemoteIn
      */
     private function fetch(string $feed): array
     {
-        if (null === $this->httpClient) {
-            throw new EcbException('No HTTP client to reach the ECB.');
-        }
+        return $this->request('GET', $this->feedUrl($feed), [], static function (ResponseInterface $response) use ($feed): array {
+            if (200 !== $response->getStatusCode()) {
+                throw new EcbException(sprintf('The ECB answered HTTP %d for %s.', $response->getStatusCode(), $feed));
+            }
 
-        $response = $this->httpClient->request('GET', $this->feedUrl($feed));
-
-        if (200 !== $response->getStatusCode()) {
-            throw new EcbException(sprintf('The ECB answered HTTP %d for %s.', $response->getStatusCode(), $feed));
-        }
-
-        return self::parse($response->getContent());
+            return self::parse($response->getContent());
+        });
     }
 
     /**

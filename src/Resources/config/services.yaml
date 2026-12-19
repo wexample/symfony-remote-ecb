@@ -6,6 +6,5 @@ services:
 
     Wexample\SymfonyRemoteEcb\Service\EcbExchangeRateProvider:
         arguments:
-            $httpClient: '@?http_client'
             $url: '%wexample_symfony_remote_ecb.url%'
             $cache: '@?cache.app'

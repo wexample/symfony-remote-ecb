@@ -5,6 +5,7 @@ namespace Wexample\SymfonyRemoteEcb\DependencyInjection;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Wexample\SymfonyHelpers\DependencyInjection\AbstractWexampleSymfonyExtension;
 use Wexample\SymfonyMoney\Interface\ExchangeRateProviderInterface;
+use Wexample\SymfonyRemote\Helper\ClientOptionsConfigHelper;
 use Wexample\SymfonyRemoteEcb\Service\EcbExchangeRateProvider;
 
 class WexampleSymfonyRemoteEcbExtension extends AbstractWexampleSymfonyExtension
@@ -20,6 +21,9 @@ class WexampleSymfonyRemoteEcbExtension extends AbstractWexampleSymfonyExtension
             __DIR__,
             $container
         );
+
+        $container->getDefinition(EcbExchangeRateProvider::class)
+            ->setArgument('$options', ClientOptionsConfigHelper::createDefinition($config['options']));
 
         $container->setAlias(ExchangeRateProviderInterface::class, EcbExchangeRateProvider::class);
     }

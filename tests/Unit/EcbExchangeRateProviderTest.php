@@ -4,15 +4,51 @@ namespace Wexample\SymfonyRemoteEcb\Tests\Unit;
 
 use DateTimeImmutable;
 use PHPUnit\Framework\TestCase;
+use ReflectionProperty;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
+use Symfony\Contracts\HttpClient\HttpClientInterface;
+use Wexample\PhpApi\Common\ClientOptions;
 use Wexample\PhpRemote\Enum\RemoteState;
+use Wexample\SymfonyRemote\Tests\Traits\TestCase\RemoteTestCaseTrait;
+use Wexample\SymfonyRemoteEcb\DependencyInjection\WexampleSymfonyRemoteEcbExtension;
 use Wexample\SymfonyRemoteEcb\Exception\EcbException;
 use Wexample\SymfonyRemoteEcb\Service\EcbExchangeRateProvider;
 
 class EcbExchangeRateProviderTest extends TestCase
 {
+    use RemoteTestCaseTrait;
+
+    public function testItFollowsTheNormOfTheRemotes(): void
+    {
+        $build = static fn (HttpClientInterface $http): EcbExchangeRateProvider => new EcbExchangeRateProvider($http, options: new ClientOptions(retries: 3, retryDelay: 30));
+
+        $this->assertRemoteIsNamed($build(new MockHttpClient([])));
+        $this->assertRemoteChecksOnce($build);
+    }
+
+    public function testAFeedOutOfReachIsAFailureOfThePackagesOwnCarryingItsKey(): void
+    {
+        $provider = new EcbExchangeRateProvider(new MockHttpClient(new MockResponse('', ['error' => 'Could not resolve host'])));
+
+        try {
+            $provider->getRate('EUR', 'USD', new DateTimeImmutable('today'));
+            $this->fail('No exception.');
+        } catch (EcbException $exception) {
+            $this->assertSame(EcbExchangeRateProvider::KEY, $exception->remoteKey);
+            $this->assertStringContainsString('Could not resolve host', $exception->getMessage());
+        }
+    }
+
+    public function testTheExtensionBuildsItFromTheBundlesConfiguration(): void
+    {
+        $provider = $this->buildRemoteService(new WexampleSymfonyRemoteEcbExtension(), EcbExchangeRateProvider::class, ['options' => ['retries' => 2, 'timeout' => 20]]);
+
+        $this->assertEquals(new ClientOptions(timeout: 20, retries: 2), (new ReflectionProperty($provider, 'options'))->getValue($provider));
+        $this->assertSame(EcbExchangeRateProvider::DEFAULT_URL, (new ReflectionProperty($provider, 'url'))->getValue($provider));
+    }
+
     private function feed(): string
     {
         $today = new DateTimeImmutable('today');

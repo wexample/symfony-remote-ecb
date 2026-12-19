@@ -4,6 +4,7 @@ namespace Wexample\SymfonyRemoteEcb\DependencyInjection;
 
 use Symfony\Component\Config\Definition\Builder\TreeBuilder;
 use Symfony\Component\Config\Definition\ConfigurationInterface;
+use Wexample\SymfonyRemote\Helper\ClientOptionsConfigHelper;
 use Wexample\SymfonyRemoteEcb\Service\EcbExchangeRateProvider;
 
 class Configuration implements ConfigurationInterface
@@ -15,7 +16,8 @@ class Configuration implements ConfigurationInterface
         $treeBuilder->getRootNode()
             ->children()
                 ->scalarNode('url')->defaultValue(EcbExchangeRateProvider::DEFAULT_URL)->info('Where the ECB publishes its euro reference rates.')->end()
-            ->end();
+            ->end()
+            ->append(ClientOptionsConfigHelper::createNode());
 
         return $treeBuilder;
     }
