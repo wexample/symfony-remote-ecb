@@ -198,6 +198,25 @@ XML;
         $this->assertCount(1, $urls);
     }
 
+    public function testAnAnswerHoldingNoDayIsAFailureRatherThanNoRate(): void
+    {
+        $friday = (new DateTimeImmutable('today'))->modify('last friday')->modify('-7 days');
+        $cache = new ArrayAdapter();
+        // Well-formed, and nothing in it is known: the vocabulary moved to another namespace.
+        $moved = str_replace('http://www.ecb.int/vocabulary/2002-08-01/eurofxref', 'http://www.ecb.europa.eu/vocabulary/2026/eurofxref', $this->feed());
+
+        try {
+            (new EcbExchangeRateProvider(new MockHttpClient(new MockResponse($moved)), 'https://ecb.test/stats/eurofxref/', $cache))->getRate('EUR', 'USD', $friday);
+            $this->fail('An answer without a day was read as a day without a rate.');
+        } catch (EcbException $exception) {
+            $this->assertStringContainsString(EcbExchangeRateProvider::FEED_90_DAYS, $exception->getMessage());
+        }
+
+        // Nothing of it was kept: the feed is read again at the next rate asked, not hours later.
+        $provider = new EcbExchangeRateProvider(new MockHttpClient(new MockResponse($this->feed())), 'https://ecb.test/stats/eurofxref/', $cache);
+        $this->assertSame('1.0845', $provider->getRate('EUR', 'USD', $friday)?->rate);
+    }
+
     public function testAnUnreachableFeedIsAnError(): void
     {
         $provider = new EcbExchangeRateProvider(new MockHttpClient(fn () => new MockResponse('', ['http_code' => 503])));

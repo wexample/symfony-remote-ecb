@@ -222,7 +222,15 @@ class EcbExchangeRateProvider extends AbstractHttpRemote implements ExchangeRate
                 throw new EcbException(sprintf('The ECB answered HTTP %d for %s.', $response->getStatusCode(), $feed));
             }
 
-            return self::parse($response->getContent());
+            $days = self::parse($response->getContent());
+
+            // Each feed holds a day at least: XML without one — a notice, a vocabulary that moved — is not
+            // the feed, and read as rates it would be kept for hours as every currency having none.
+            if ([] === $days) {
+                throw new EcbException(sprintf('The ECB feed %s holds no day of rates.', $feed));
+            }
+
+            return $days;
         });
     }
 
